@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>格鬥小遊戲</title>
+    <style>
+        body {
+            background-color: #282c34;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden; /* Prevent scrollbars from jumping */
+        }
+
+        h1 {
+            margin-bottom: 10px;
+        }
+
+        .scoreboard {
+            font-size: 2em;
+            margin-bottom: 20px;
+        }
+
+        #game-container {
+            position: relative;
+        }
+
+        #game-area {
+            width: 800px;
+            height: 400px;
+            background-color: #f0f0f0;
+            border: 3px solid #61dafb;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .player {
+            width: 50px;
+            height: 100px;
+            position: absolute;
+            bottom: 0;
+            transition: height 0.1s, width 0.1s, background-color 0.2s, opacity 0.2s; 
+        }
+
+        #player1 {
+            background-color: #d9534f;
+        }
+
+        #player2 {
+            background-color: #5bc0de;
+        }
+
+        /* Player Head */
+        .player::before {
+            content: '';
+            width: 40px;
+            height: 40px;
+            background-color: #ffc107;
+            border-radius: 50%;
+            position: absolute;
+            top: -50px; 
+            left: 5px;
+            transition: top 0.1s; 
+        }
+
+        /* Attack State */
+        .player.attacking {
+            height: 80px; 
+        }
+
+        .player.attacking::before {
+            top: -45px; 
+        }
+
+        /* Attack Fist */
+        .player.attacking::after {
+            content: '';
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background-color: #c9302c;
+            top: 25px; 
+            border-radius: 5px;
+        }
+
+        #player2.attacking::after {
+            background-color: #269abc;
+        }
+
+        .player[data-direction="right"].attacking::after {
+            left: 50px; 
+        }
+
+        .player[data-direction="left"].attacking::after {
+            right: 50px; 
+        }
+
+        /* Blocking State */
+        .player.blocking {
+            opacity: 0.7;
+            background-color: #f0ad4e; /* Orange shield color */
+        }
+
+        /* Projectile */
+        .projectile {
+            position: absolute;
+            width: 25px;
+            height: 25px;
+            border-radius: 50%;
+            box-shadow: 0 0 10px, 0 0 15px;
+        }
+
+        .p1-proj {
+            background-color: #ff8c89;
+            color: #ff8c89;
+        }
+
+        .p2-proj {
+            background-color: #87cefa;
+            color: #87cefa;
+        }
+
+
+        #health-bars {
+            display: flex;
+            justify-content: space-between;
+            width: 800px;
+            margin-bottom: 5px;
+        }
+
+        .health-bar-container {
+            width: 48%;
+            height: 30px;
+            background-color: #555;
+            border: 2px solid white;
+            border-radius: 5px;
+        }
+
+        #p1-health-container { 
+            margin-right: 2%;
+        }
+
+        #p2-health-container {
+            margin-left: 2%;
+        }
+
+        .health-bar {
+            height: 100%;
+            width: 100%;
+            transition: width 0.2s linear;
+        }
+
+        #player1-health {
+            background-color: #28a745;
+        }
+
+        #player2-health {
+            background-color: #28a745;
+        }
+
+        #result-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 3em;
+            font-weight: bold;
+            color: #ffc107;
+            text-shadow: 2px 2px 4px #000;
+            text-align: center;
+            z-index: 10;
+        }
+
+        #controls-info {
+            margin-top: 20px;
+            text-align: center;
+            font-size: 0.9em;
+            color: #aaa;
+        }
+
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>格鬥小遊戲</h1>
+    <div class="scoreboard">
+        <span id="player1-score">0</span> : <span id="player2-score">0</span>
+    </div>
+    <div id="game-container">
+        <div id="health-bars">
+            <div class="health-bar-container" id="p1-health-container">
+                <div id="player1-health" class="health-bar"></div>
+            </div>
+            <div class="health-bar-container" id="p2-health-container">
+                <div id="player2-health" class="health-bar"></div>
+            </div>
+        </div>
+        <div id="game-area">
+            <div id="player1" class="player"></div>
+            <div id="player2" class="player"></div>
+        </div>
+        <div id="result-message" class="hidden"></div>
+    </div>
+    <div id="controls-info">
+        <p>玩家1: [A][D] 移動, [W] 跳躍, [S] 攻擊, [E] 能量球, [Q] 防禦</p>
+        <p>玩家2: [←][→] 移動, [↑] 跳躍, [↓] 攻擊, [Enter] 能量球, [.] 防禦</p>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // DOM Elements
+            const player1 = document.getElementById('player1');
+            const player2 = document.getElementById('player2');
+            const player1HealthBar = document.getElementById('player1-health');
+            const player2HealthBar = document.getElementById('player2-health');
+            const player1ScoreDisplay = document.getElementById('player1-score');
+            const player2ScoreDisplay = document.getElementById('player2-score');
+            const resultMessage = document.getElementById('result-message');
+            const gameArea = document.getElementById('game-area');
+
+            // Game Constants
+            const GAME_WIDTH = gameArea.offsetWidth;
+            const PLAYER_WIDTH = player1.offsetWidth;
+            const PLAYER_SPEED = 10;
+            const ATTACK_RANGE = 80;
+            const ATTACK_DAMAGE = 8;
+            const INITIAL_HEALTH = 100;
+            const GRAVITY = 0.8;
+            const JUMP_STRENGTH = 18;
+            const BLOCK_DAMAGE_REDUCTION = 0.8; // 80% damage reduction
+            const PROJECTILE_SPEED = 12;
+            const PROJECTILE_DAMAGE = 12;
+            const FIRE_COOLDOWN = 1000; // 1 second
+
+            // Game State
+            let state = {
+                player1: {
+                    x: 100,
+                    y: 0,
+                    velocityY: 0,
+                    health: INITIAL_HEALTH,
+                    score: 0,
+                    isAttacking: false,
+                    isBlocking: false,
+                    canFire: true,
+                    direction: 'right'
+                },
+                player2: {
+                    x: GAME_WIDTH - PLAYER_WIDTH - 100,
+                    y: 0,
+                    velocityY: 0,
+                    health: INITIAL_HEALTH,
+                    score: 0,
+                    isAttacking: false,
+                    isBlocking: false,
+                    canFire: true,
+                    direction: 'left'
+                },
+                projectiles: [],
+                isGameOver: false,
+                keys: {}
+            };
+
+            function updateDOM() {
+                player1.style.left = state.player1.x + 'px';
+                player1.style.bottom = state.player1.y + 'px';
+                player1.dataset.direction = state.player1.direction;
+                player1.classList.toggle('blocking', state.player1.isBlocking);
+
+                player2.style.left = state.player2.x + 'px';
+                player2.style.bottom = state.player2.y + 'px';
+                player2.dataset.direction = state.player2.direction;
+                player2.classList.toggle('blocking', state.player2.isBlocking);
+            }
+
+            function updateHealthBars() {
+                player1HealthBar.style.width = state.player1.health + '%';
+                player2HealthBar.style.width = state.player2.health + '%';
+            }
+
+            function updateScoreboard() {
+                player1ScoreDisplay.textContent = state.player1.score;
+                player2ScoreDisplay.textContent = state.player2.score;
+            }
+
+            function dealDamage(defender, damage) {
+                const actualDamage = defender.isBlocking ? damage * (1 - BLOCK_DAMAGE_REDUCTION) : damage;
+                defender.health = Math.max(0, defender.health - actualDamage);
+                updateHealthBars();
+            }
+
+            function handleAttack(attacker, defender) {
+                if (attacker.isAttacking || attacker.isBlocking) return;
+
+                attacker.isAttacking = true;
+                const attackerElement = (attacker === state.player1) ? player1 : player2;
+                attackerElement.classList.add('attacking');
+
+                const isFacingDefender = (attacker.direction === 'right' && attacker.x < defender.x) || 
+                                         (attacker.direction === 'left' && attacker.x > defender.x);
+
+                if (isFacingDefender && Math.abs((attacker.x + PLAYER_WIDTH / 2) - (defender.x + PLAYER_WIDTH / 2)) <= ATTACK_RANGE) {
+                    dealDamage(defender, ATTACK_DAMAGE);
+                    if (defender.health <= 0) {
+                        handleRoundEnd(attacker, defender);
+                    }
+                }
+
+                setTimeout(() => {
+                    attacker.isAttacking = false;
+                    attackerElement.classList.remove('attacking');
+                }, 400);
+            }
+
+            function handleRangedAttack(attacker) {
+                if (!attacker.canFire || attacker.isBlocking) return;
+
+                attacker.canFire = false;
+                const projectileId = 'proj-' + Date.now();
+                const projectileElement = document.createElement('div');
+                projectileElement.className = `projectile ${attacker === state.player1 ? 'p1-proj' : 'p2-proj'}`;
+                projectileElement.id = projectileId;
+                
+                const startX = attacker.direction === 'right' ? attacker.x + PLAYER_WIDTH : attacker.x;
+                const startY = attacker.y + 50; // From the chest area
+
+                projectileElement.style.left = startX + 'px';
+                projectileElement.style.bottom = startY + 'px';
+                gameArea.appendChild(projectileElement);
+
+                state.projectiles.push({
+                    id: projectileId,
+                    x: startX,
+                    y: startY,
+                    direction: attacker.direction,
+                    owner: attacker
+                });
+
+                setTimeout(() => { attacker.canFire = true; }, FIRE_COOLDOWN);
+            }
+
+            function updateProjectiles() {
+                for (let i = state.projectiles.length - 1; i >= 0; i--) {
+                    const proj = state.projectiles[i];
+                    proj.x += (proj.direction === 'right' ? PROJECTILE_SPEED : -PROJECTILE_SPEED);
+                    
+                    const projElement = document.getElementById(proj.id);
+                    if (!projElement) continue;
+
+                    projElement.style.left = proj.x + 'px';
+
+                    // Collision check
+                    const defender = proj.owner === state.player1 ? state.player2 : state.player1;
+                    const defenderElement = proj.owner === state.player1 ? player2 : player1;
+
+                    if (proj.x > defender.x && proj.x < defender.x + PLAYER_WIDTH && proj.y > defender.y && proj.y < defender.y + defenderElement.offsetHeight) {
+                        dealDamage(defender, PROJECTILE_DAMAGE);
+                        if (defender.health <= 0) {
+                            handleRoundEnd(proj.owner, defender);
+                        }
+                        gameArea.removeChild(projElement);
+                        state.projectiles.splice(i, 1);
+                        continue;
+                    }
+
+                    // Remove if off-screen
+                    if (proj.x > GAME_WIDTH || proj.x < 0) {
+                        gameArea.removeChild(projElement);
+                        state.projectiles.splice(i, 1);
+                    }
+                }
+            }
+
+            function handleRoundEnd(winner, loser) {
+                if (state.isGameOver) return;
+                winner.score++;
+                updateScoreboard();
+
+                if (winner.score >= 2) {
+                    endGame(winner);
+                } else {
+                    state.isGameOver = true;
+                    resultMessage.textContent = `玩家${winner === state.player1 ? 1 : 2} 贏得此回合!`;
+                    resultMessage.classList.remove('hidden');
+                    setTimeout(() => {
+                        resetRound();
+                        state.isGameOver = false;
+                        resultMessage.classList.add('hidden');
+                    }, 2000);
+                }
+            }
+
+            function resetRound() {
+                // Clear all projectiles
+                state.projectiles.forEach(p => {
+                    const el = document.getElementById(p.id);
+                    if (el) gameArea.removeChild(el);
+                });
+                state.projectiles = [];
+
+                state.player1 = { ...state.player1, health: INITIAL_HEALTH, x: 100, y: 0, velocityY: 0, isBlocking: false, canFire: true, score: state.player1.score };
+                state.player2 = { ...state.player2, health: INITIAL_HEALTH, x: GAME_WIDTH - PLAYER_WIDTH - 100, y: 0, velocityY: 0, isBlocking: false, canFire: true, score: state.player2.score };
+                
+                updateHealthBars();
+                updateDOM();
+            }
+
+            function endGame(winner) {
+                state.isGameOver = true;
+                const winnerNumber = winner === state.player1 ? 1 : 2;
+                resultMessage.textContent = `玩家${winnerNumber} 獲勝!`;
+                resultMessage.classList.remove('hidden');
+            }
+
+            function handleMovement() {
+                if (state.player1.isBlocking) return;
+                if (state.keys['a'] || state.keys['A']) {
+                    state.player1.x = Math.max(0, state.player1.x - PLAYER_SPEED);
+                    state.player1.direction = 'left';
+                }
+                if (state.keys['d'] || state.keys['D']) {
+                    state.player1.x = Math.min(GAME_WIDTH - PLAYER_WIDTH, state.player1.x + PLAYER_SPEED);
+                    state.player1.direction = 'right';
+                }
+
+                if (state.player2.isBlocking) return;
+                if (state.keys['ArrowLeft']) {
+                    state.player2.x = Math.max(0, state.player2.x - PLAYER_SPEED);
+                    state.player2.direction = 'left';
+                }
+                if (state.keys['ArrowRight']) {
+                    state.player2.x = Math.min(GAME_WIDTH - PLAYER_WIDTH, state.player2.x + PLAYER_SPEED);
+                    state.player2.direction = 'right';
+                }
+            }
+
+            function applyGravity(player) {
+                player.velocityY -= GRAVITY;
+                player.y += player.velocityY;
+
+                if (player.y < 0) {
+                    player.y = 0;
+                    player.velocityY = 0;
+                }
+            }
+
+            function gameLoop() {
+                if (!state.isGameOver) {
+                    handleMovement();
+                    applyGravity(state.player1);
+                    applyGravity(state.player2);
+                    updateProjectiles();
+                }
+                updateDOM();
+                requestAnimationFrame(gameLoop);
+            }
+
+            document.addEventListener('keydown', (e) => {
+                state.keys[e.key] = true;
+                if (state.isGameOver && e.key !== 'Enter') return;
+
+                switch (e.key) {
+                    // Player 1
+                    case 'w': case 'W':
+                        if (state.player1.y === 0 && !state.player1.isBlocking) state.player1.velocityY = JUMP_STRENGTH;
+                        break;
+                    case 's': case 'S':
+                        handleAttack(state.player1, state.player2);
+                        break;
+                    case 'e': case 'E':
+                        handleRangedAttack(state.player1);
+                        break;
+                    case 'q': case 'Q':
+                        state.player1.isBlocking = true;
+                        break;
+
+                    // Player 2
+                    case 'ArrowUp':
+                        if (state.player2.y === 0 && !state.player2.isBlocking) state.player2.velocityY = JUMP_STRENGTH;
+                        break;
+                    case 'ArrowDown':
+                        handleAttack(state.player2, state.player1);
+                        break;
+                    case 'Enter':
+                         e.preventDefault(); // Prevent default browser action
+                         handleRangedAttack(state.player2);
+                         break;
+                    case '.':
+                         state.player2.isBlocking = true;
+                         break;
+                }
+            });
+
+            document.addEventListener('keyup', (e) => {
+                delete state.keys[e.key];
+                switch (e.key) {
+                    case 'q': case 'Q':
+                        state.player1.isBlocking = false;
+                        break;
+                    case '.':
+                        state.player2.isBlocking = false;
+                        break;
+                }
+            });
+
+            function initializeGame() {
+                updateDOM();
+                updateHealthBars();
+                updateScoreboard();
+                gameLoop();
+            }
+
+            initializeGame();
+        });
+    </script>
+</body>
+</html>
